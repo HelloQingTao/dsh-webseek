@@ -1,6 +1,6 @@
 {
   "name": "dsh-webseek",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Imports a public DeepSeek share link as a real DSH session: one icon in the left sidebar, a dialog with the link and the target workspace, and a cold session with the same title.",
   "keywords": [
     "dsh",
@@ -29,7 +29,7 @@
   "type": "module",
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.2.0-rc.2 <0.3.0"
+    "dsh": ">=0.2.0-rc.2 <0.4.0-0"
   },
   "main": "lib/index.js",
   "exports": {
