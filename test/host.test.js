@@ -4,8 +4,9 @@ import os from 'node:os'
 import { join } from 'node:path'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import {
-  buildImportEvents, compareVersions, evaluateShareResponse, evaluateVersionResponse,
-  PLUGIN_VERSION, setStateDir, stateDir, validateShareImportBody,
+  buildImportEvents, compareVersions, createImportedSession, evaluateShareResponse,
+  evaluateVersionResponse, PLUGIN_VERSION, setStateDir, stateDir,
+  validateShareImportBody, workspaceDirectory,
 } from '../lib/index.js'
 
 const U = (text) => ({ role: 'user', text })
@@ -179,5 +180,56 @@ test('client footer: VERSION matches package.json and both locales carry the foo
   for (const key of keys) {
     const hits = client.split("'" + key + "':").length - 1
     assert.equal(hits, 2, 'footer key ' + key + ' must be defined in both zh and en')
+  }
+})
+
+test('workspaceDirectory: reads legacy path and DSH 0.4 environments.mainDirectory', () => {
+  assert.equal(workspaceDirectory({}, { path: '/legacy/ws' }), '/legacy/ws')
+  const registry = { environments: { mainDirectory: (id) => id === 'env-1' ? '/dsh04/ws' : undefined } }
+  assert.equal(workspaceDirectory(registry, { defaultEnvironmentId: 'env-1' }), '/dsh04/ws')
+  assert.equal(workspaceDirectory({}, { defaultEnvironmentId: 'env-1' }), undefined)
+})
+
+test('createImportedSession: resolves DSH 0.4 cwd and omits undefined cwd keys', async () => {
+  const prev = stateDir()
+  const dir = mkdtempSync(join(os.tmpdir(), 'webseek-import-'))
+  setStateDir(dir)
+  const headers = []
+  const appended = []
+  const attached = []
+  const registry = {
+    environments: { mainDirectory: () => '/dsh04/workspace' },
+    get: (id) => id === 'ws-1' ? {
+      id, title: 'Studio', defaultEnvironmentId: 'env-1',
+      async attachSession(sid) { attached.push(sid) },
+    } : undefined,
+  }
+  const ctx = {
+    get: (name) => ({
+      sessionPersistence: {
+        async create(header) {
+          // DSH 0.4 refuses any own property whose value is undefined.
+          assert.ok(!Object.hasOwn(header, 'cwd') || typeof header.cwd === 'string')
+          headers.push(header)
+          return {
+            async append(events) { appended.push(events) },
+            async flush() {},
+            async close() {},
+          }
+        },
+      },
+      workspaceRegistry: registry,
+    })[name],
+  }
+  try {
+    const created = await createImportedSession(ctx, {
+      title: 'Shared', messages: [U('hi'), A('hello')], workspaceId: 'ws-1', ledgerKey: 'share:test',
+    })
+    assert.equal(created.already, false)
+    assert.equal(headers[0].cwd, '/dsh04/workspace')
+    assert.equal(appended[0].length, 8)
+    assert.deepEqual(attached, [created.sessionId])
+  } finally {
+    setStateDir(prev)
   }
 })
